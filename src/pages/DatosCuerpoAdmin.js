@@ -20,6 +20,8 @@ export default function DatosCuerpoAdmin() {
     const [success, setSuccess] = useState('');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
+    const [registroEditando, setRegistroEditando] = useState(null);
+    const [eliminandoId, setEliminandoId] = useState(null);
 
     const hoyISO = () => new Date().toLocaleDateString('en-CA');
     const [fechaRegistro, setFechaRegistro] = useState(hoyISO);
@@ -37,7 +39,11 @@ export default function DatosCuerpoAdmin() {
 
     const cargarDatos = (id) => {
         setUsuarioSeleccionado(id);
-        if (!id) return;
+        if (!id) {
+            setHistorial([]);
+            setUltimo(null);
+            return;
+        }
         Promise.allSettled([
             api.get(`/datos-cuerpo/usuario/${id}/ultimo`),
             api.get(`/datos-cuerpo/usuario/${id}/historial`)
@@ -45,6 +51,50 @@ export default function DatosCuerpoAdmin() {
             setUltimo(ultimoRes.status === 'fulfilled' ? ultimoRes.value.data : null);
             setHistorial(historialRes.status === 'fulfilled' ? historialRes.value.data : []);
         });
+    };
+
+    const iniciarEdicion = (registro) => {
+        setError('');
+        setSuccess('');
+        setRegistroEditando(registro.id);
+        setFechaRegistro(registro.fechaRegistro || hoyISO());
+        setForm({
+            peso: registro.peso ?? '', altura: registro.altura ?? '',
+            musculo: registro.musculo ?? '', grasaCorporal: registro.grasaCorporal ?? '',
+            grasaVisceral: registro.grasaVisceral ?? '', edadMetabolica: registro.edadMetabolica ?? '',
+            busto: registro.busto ?? '', cintura: registro.cintura ?? '',
+            abdomen: registro.abdomen ?? '', cadera: registro.cadera ?? '',
+            muslo: registro.muslo ?? '', brazo: registro.brazo ?? ''
+        });
+        setMostrarFormulario(true);
+        // Subir al formulario para que sea visible sin buscarlo en la página.
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    const cancelarFormulario = () => {
+        setMostrarFormulario(false);
+        setRegistroEditando(null);
+        setFechaRegistro(hoyISO());
+        setForm({ peso: '', altura: '', musculo: '', grasaCorporal: '',
+            grasaVisceral: '', edadMetabolica: '', busto: '', cintura: '',
+            abdomen: '', cadera: '', muslo: '', brazo: '' });
+    };
+
+    const eliminarRegistro = async (registro) => {
+        if (!window.confirm(`¿Eliminar permanentemente las medidas del ${registro.fechaRegistro}?\nEsta acción no se puede deshacer.`)) return;
+        setError('');
+        setSuccess('');
+        setEliminandoId(registro.id);
+        try {
+            await api.delete(`/datos-cuerpo/admin/${registro.id}`);
+            setSuccess('Registro de medidas eliminado correctamente');
+            if (registroEditando === registro.id) cancelarFormulario();
+            cargarDatos(usuarioSeleccionado);
+        } catch (err) {
+            setError(err.response?.data?.mensaje || 'No se pudo eliminar el registro');
+        } finally {
+            setEliminandoId(null);
+        }
     };
 
     const handleGuardar = async (e) => {
@@ -56,22 +106,27 @@ export default function DatosCuerpoAdmin() {
         }
         setLoading(true);
         try {
-            await api.post(`/datos-cuerpo/admin/usuario/${usuarioSeleccionado}`, {
+            const datosParaGuardar = {
                 fechaRegistro,
-                peso: form.peso ? parseFloat(form.peso) : null,
-                altura: form.altura ? parseFloat(form.altura) : null,
-                musculo: form.musculo ? parseFloat(form.musculo) : null,
-                grasaCorporal: form.grasaCorporal ? parseFloat(form.grasaCorporal) : null,
-                grasaVisceral: form.grasaVisceral ? parseFloat(form.grasaVisceral) : null,
-                edadMetabolica: form.edadMetabolica ? parseInt(form.edadMetabolica) : null,
-                busto: form.busto ? parseFloat(form.busto) : null,
-                cintura: form.cintura ? parseFloat(form.cintura) : null,
-                abdomen: form.abdomen ? parseFloat(form.abdomen) : null,
-                cadera: form.cadera ? parseFloat(form.cadera) : null,
-                muslo: form.muslo ? parseFloat(form.muslo) : null,
-                brazo: form.brazo ? parseFloat(form.brazo) : null,
-            });
-            setSuccess('Datos guardados correctamente');
+                peso: form.peso !== '' ? parseFloat(form.peso) : null,
+                altura: form.altura !== '' ? parseFloat(form.altura) : null,
+                musculo: form.musculo !== '' ? parseFloat(form.musculo) : null,
+                grasaCorporal: form.grasaCorporal !== '' ? parseFloat(form.grasaCorporal) : null,
+                grasaVisceral: form.grasaVisceral !== '' ? parseFloat(form.grasaVisceral) : null,
+                edadMetabolica: form.edadMetabolica !== '' ? parseInt(form.edadMetabolica) : null,
+                busto: form.busto !== '' ? parseFloat(form.busto) : null,
+                cintura: form.cintura !== '' ? parseFloat(form.cintura) : null,
+                abdomen: form.abdomen !== '' ? parseFloat(form.abdomen) : null,
+                cadera: form.cadera !== '' ? parseFloat(form.cadera) : null,
+                muslo: form.muslo !== '' ? parseFloat(form.muslo) : null,
+                brazo: form.brazo !== '' ? parseFloat(form.brazo) : null,
+            };
+            if (registroEditando !== null) {
+                await api.put(`/datos-cuerpo/admin/${registroEditando}`, datosParaGuardar);
+            } else {
+                await api.post(`/datos-cuerpo/admin/usuario/${usuarioSeleccionado}`, datosParaGuardar);
+            }
+            setSuccess(registroEditando !== null ? 'Medidas actualizadas correctamente' : 'Datos guardados correctamente');
             setForm({
                 peso: '', altura: '',
                 musculo: '', grasaCorporal: '', grasaVisceral: '', edadMetabolica: '',
@@ -79,6 +134,7 @@ export default function DatosCuerpoAdmin() {
             });
             setFechaRegistro(hoyISO());
             setMostrarFormulario(false);
+            setRegistroEditando(null);
             cargarDatos(usuarioSeleccionado);
             setTimeout(() => setSuccess(''), 3000);
         } catch {
@@ -145,14 +201,14 @@ export default function DatosCuerpoAdmin() {
                                        const coincidencias = usuarios.filter(u => coincideCliente(u, busquedaCliente));
                                        if (coincidencias.length === 1) {
                                            cargarDatos(String(coincidencias[0].id));
-                                           setMostrarFormulario(false);
+                                           cancelarFormulario();
                                        }
                                    }
                                }}
                                className="w-full bg-gray-700 text-white px-4 py-2 rounded-lg mb-2 focus:outline-none focus:ring-2 focus:ring-purple-500" />
                         <select
                             value={usuarioSeleccionado}
-                            onChange={e => { cargarDatos(e.target.value); setMostrarFormulario(false); }}
+                            onChange={e => { cargarDatos(e.target.value); cancelarFormulario(); }}
                             className="w-full bg-gray-700 text-white px-4 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                         >
                             <option value="">-- Selecciona un cliente --</option>
@@ -164,7 +220,7 @@ export default function DatosCuerpoAdmin() {
                     {usuarioSeleccionado && (
                         <div className="flex items-end">
                             <button
-                                onClick={() => setMostrarFormulario(!mostrarFormulario)}
+                                onClick={() => { if (mostrarFormulario) cancelarFormulario(); else { setRegistroEditando(null); setFechaRegistro(hoyISO()); setMostrarFormulario(true); } }}
                                 className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg transition"
                             >
                                 {mostrarFormulario ? 'Cancelar' : '+ Nuevo registro'}
@@ -177,7 +233,8 @@ export default function DatosCuerpoAdmin() {
             {/* Formulario */}
             {mostrarFormulario && (
                 <div className="bg-gray-800 rounded-2xl p-6 mb-6">
-                    <h3 className="text-xl font-semibold mb-6">Nuevo registro</h3>
+                    <h3 className="text-xl font-semibold mb-2">{registroEditando !== null ? 'Editar medidas corporales' : 'Nuevo registro'}</h3>
+                    {registroEditando !== null && <p className="text-gray-400 text-sm mb-5">Modifica únicamente las medidas equivocadas. Puedes dejar un campo vacío para borrar ese dato sin eliminar el registro completo.</p>}
                     <form onSubmit={handleGuardar}>
                         <div className="mb-6 max-w-sm">
                             <label htmlFor="fecha-medicion" className="text-gray-300 text-sm block mb-2">Fecha de la medición</label>
@@ -222,7 +279,7 @@ export default function DatosCuerpoAdmin() {
                             disabled={loading}
                             className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-lg transition disabled:opacity-50"
                         >
-                            {loading ? 'Guardando...' : 'Guardar registro'}
+                            {loading ? 'Guardando...' : registroEditando !== null ? 'Guardar cambios' : 'Guardar registro'}
                         </button>
                     </form>
                 </div>
@@ -304,6 +361,7 @@ export default function DatosCuerpoAdmin() {
                                 <th className="text-left py-2 pr-4">Grasa %</th>
                                 <th className="text-left py-2 pr-4">Cintura</th>
                                 <th className="text-left py-2 pr-4">Cadera</th>
+                                <th className="text-left py-2 pr-4">Acciones</th>
                             </tr>
                             </thead>
                             <tbody>
@@ -335,6 +393,17 @@ export default function DatosCuerpoAdmin() {
                                         <td className="py-3 pr-4">
                                             {d.cadera ?? '—'} cm
                                             {prev && diff(d.cadera, prev.cadera)}
+                                        </td>
+                                        <td className="py-3 pr-4 whitespace-nowrap">
+                                            <button type="button" onClick={() => iniciarEdicion(d)}
+                                                    className="bg-purple-600 hover:bg-purple-700 text-white text-xs px-3 py-2 rounded-lg mr-2">
+                                                ✏️ Editar
+                                            </button>
+                                            <button type="button" onClick={() => eliminarRegistro(d)}
+                                                    disabled={eliminandoId === d.id}
+                                                    className="bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs px-3 py-2 rounded-lg">
+                                                {eliminandoId === d.id ? 'Eliminando...' : '🗑 Eliminar'}
+                                            </button>
                                         </td>
                                     </tr>
                                 );

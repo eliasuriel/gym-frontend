@@ -15,6 +15,9 @@ export default function Asistencias() {
     const [busquedaCliente, setBusquedaCliente] = useState('');
     const [busquedaHistorial, setBusquedaHistorial] = useState('');
     const [asistenciasHoy, setAsistenciasHoy] = useState([]);
+    const [estadoMembresias, setEstadoMembresias] = useState({});
+    const [cargandoMembresias, setCargandoMembresias] = useState(false);
+    const solicitudMembresias = useRef(0);
     const [fechaConsulta, setFechaConsulta] = useState(() => new Date().toLocaleDateString('en-CA'));
     const [errorConsulta, setErrorConsulta] = useState('');
     const solicitudActual = useRef(0);
@@ -54,6 +57,56 @@ export default function Asistencias() {
     useEffect(() => {
         cargarAsistenciasHoy();
     }, [cargarAsistenciasHoy]);
+
+    // Consultar el historial de membresías de cada socia visible.
+    // Se compara con la fecha consultada, no con el flag "activa" de registros históricos.
+    useEffect(() => {
+        const solicitud = ++solicitudMembresias.current;
+        const ids = [...new Set(asistenciasHoy.map(a => a.usuario?.id).filter(id => id != null))];
+        setEstadoMembresias({});
+        setCargandoMembresias(ids.length > 0);
+        if (!ids.length) return;
+
+        Promise.all(ids.map(async id => {
+            try {
+                const res = await api.get(`/membresias/usuario/${id}/historial`);
+                const membresias = Array.isArray(res.data) ? res.data : [];
+                const vigentes = membresias.filter(m =>
+                    m.fechaPago && m.fechaVencimiento &&
+                    m.fechaPago <= fechaConsulta && fechaConsulta <= m.fechaVencimiento
+                );
+                if (vigentes.length) {
+                    const masReciente = vigentes.reduce((a, b) =>
+                        a.fechaVencimiento > b.fechaVencimiento ? a : b
+                    );
+                    return [id, { tipo: 'vigente', vencimiento: masReciente.fechaVencimiento }];
+                }
+                if (!membresias.length) return [id, { tipo: 'sin-membresia' }];
+                const anteriores = membresias.filter(m => m.fechaPago <= fechaConsulta);
+                if (!anteriores.length) return [id, { tipo: 'sin-membresia' }];
+                const ultima = anteriores.reduce((a, b) =>
+                    a.fechaVencimiento > b.fechaVencimiento ? a : b
+                );
+                return [id, { tipo: 'vencida', vencimiento: ultima.fechaVencimiento }];
+            } catch {
+                return [id, { tipo: 'error' }];
+            }
+        })).then(resultados => {
+            if (solicitud !== solicitudMembresias.current) return;
+            setEstadoMembresias(Object.fromEntries(resultados));
+            setCargandoMembresias(false);
+        });
+    }, [asistenciasHoy, fechaConsulta]);
+
+    const etiquetaMembresia = (estado) => {
+        if (!estado) return 'Consultando...';
+        if (estado.tipo === 'vigente') return `✓ Vigente (vence ${estado.vencimiento})`;
+        if (estado.tipo === 'vencida') return `⚠ Vencida (${estado.vencimiento})`;
+        if (estado.tipo === 'sin-membresia') return '⚠ Sin membresía';
+        return 'No disponible';
+    };
+
+    const imprimirAsistencias = () => window.print();
 
     const cargarHistorial = (usuarioId) => {
         setUsuarioSeleccionado(usuarioId);
@@ -119,6 +172,28 @@ export default function Asistencias() {
 
     return (
         <div>
+            <style>{`
+                @media print {
+                    @page { size: A4 landscape; margin: 12mm; }
+                    body * { visibility: hidden !important; }
+                    #impresion-asistencias, #impresion-asistencias * { visibility: visible !important; }
+                    #impresion-asistencias {
+                        position: absolute !important; left: 0 !important; top: 0 !important;
+                        width: 100% !important; background: white !important; color: black !important;
+                        padding: 0 !important; margin: 0 !important; border: none !important;
+                    }
+                    #impresion-asistencias * { color: black !important; background: transparent !important;
+                        box-shadow: none !important; border-color: #bbb !important; }
+                    #impresion-asistencias table { width: 100%; border-collapse: collapse; }
+                    #impresion-asistencias th, #impresion-asistencias td {
+                        padding: 8px 5px !important; border-bottom: 1px solid #bbb !important;
+                        font-size: 10pt !important; }
+                    #impresion-asistencias tr { break-inside: avoid; }
+                    .ocultar-impresion { display: none !important; }
+                    .solo-impresion { display: block !important; }
+                }
+                @media screen { .solo-impresion { display: none; } }
+            `}</style>
             <h2 className="text-3xl font-bold mb-8">Asistencias</h2>
 
             {/* Registrar asistencia manual */}
@@ -206,11 +281,11 @@ export default function Asistencias() {
                 </div>
             </div>
 
-            {/* Asistencias de hoy */}
-            <div className="bg-gray-800 rounded-2xl p-6 mb-6">
+            {/* Asistencias de la fecha seleccionada / área imprimible */}
+            <div id="impresion-asistencias" className="bg-gray-800 rounded-2xl p-6 mb-6">
                 <div className="flex items-center justify-between mb-4">
                     <h3 className="text-xl font-semibold">Asistencias del {fechaConsulta}</h3>
-                    <div className="flex items-center gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap ocultar-impresion">
                         <label htmlFor="fecha-asistencias" className="text-gray-300 text-sm">Consultar fecha</label>
                         <input id="fecha-asistencias" type="date" max={hoyISO} value={fechaConsulta}
                                onChange={e => setFechaConsulta(e.target.value)}
@@ -222,45 +297,66 @@ export default function Asistencias() {
                         >
                             🔄 Actualizar
                         </button>
+                        <button type="button" onClick={imprimirAsistencias}
+                                disabled={cargandoMembresias || !asistenciasHoy.length}
+                                className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-sm px-4 py-2 rounded-lg">
+                            🖨️ Imprimir asistencias
+                        </button>
                     </div>
                 </div>
+                <p className="solo-impresion text-sm">Lady's Gym · {asistenciasHoy.length} registros · Emisión: {new Date().toLocaleDateString('es-MX')}</p>
+                <p className="text-gray-400 text-xs mb-3 ocultar-impresion">La vigencia se calcula para la fecha consultada ({fechaConsulta}).</p>
                 {errorConsulta && <p className="text-red-400 mb-3">{errorConsulta}</p>}
                 {asistenciasHoy.length === 0 ? (
                     <p className="text-gray-400">No hay asistencias registradas en la fecha seleccionada.</p>
                 ) : (
-                    <table className="w-full text-sm">
-                        <thead>
-                        <tr className="text-gray-400 border-b border-gray-700">
-                            <th className="text-left py-2">Usuario</th>
-                            <th className="text-left py-2">Entrada</th>
-                            <th className="text-left py-2">Salida</th>
-                            <th className="text-left py-2">Estado</th>
-                            <th className="text-left py-2">Acciones</th>
-                        </tr>
-                        </thead>
-                        <tbody>
-                        {asistenciasHoy.map(a => (
-                            <tr key={a.id} className="border-b border-gray-700 hover:bg-gray-700 transition">
-                                <td className="py-3 font-medium">{a.usuario.nombre}</td>
-                                <td className="py-3 text-gray-400">{a.fechaEntrada}</td>
-                                <td className="py-3 text-gray-400">{a.fechaSalida || '—'}</td>
-                                <td className="py-3">
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                            <thead>
+                            <tr className="text-gray-400 border-b border-gray-700">
+                                <th className="text-left py-2">N.º socia</th>
+                                <th className="text-left py-2">Usuario</th>
+                                <th className="text-left py-2">Entrada</th>
+                                <th className="text-left py-2">Salida</th>
+                                <th className="text-left py-2">Asistencia</th>
+                                <th className="text-left py-2">Membresía</th>
+                                <th className="text-left py-2 ocultar-impresion">Acciones</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            {asistenciasHoy.map(a => (
+                                <tr key={a.id} className="border-b border-gray-700 hover:bg-gray-700 transition">
+                                    <td className="py-3">#{a.usuario.id}</td>
+                                    <td className="py-3 font-medium">{a.usuario.nombre}</td>
+                                    <td className="py-3 text-gray-400">{a.fechaEntrada}</td>
+                                    <td className="py-3 text-gray-400">{a.fechaSalida || '—'}</td>
+                                    <td className="py-3">
                     <span className={`text-xs px-2 py-1 rounded-full ${a.fechaSalida ? 'bg-gray-600' : 'bg-green-600'}`}>
                       {a.fechaSalida ? 'Completada' : 'En gimnasio'}
                     </span>
-                                </td>
-                                <td className="py-3">
-                                    <button
-                                        onClick={() => handleEliminar(a, a.usuario.nombre)}
-                                        className="bg-red-600 hover:bg-red-700 text-white text-xs px-3 py-1 rounded-lg transition"
-                                    >
-                                        🗑 Eliminar
-                                    </button>
-                                </td>
-                            </tr>
-                        ))}
-                        </tbody>
-                    </table>
+                                    </td>
+                                    <td className="py-3">
+                                    <span className={`inline-block px-2 py-1 rounded-full text-xs font-semibold ${
+                                        estadoMembresias[a.usuario.id]?.tipo === 'vigente' ? 'bg-green-600 text-white' :
+                                            estadoMembresias[a.usuario.id]?.tipo === 'error' ? 'bg-gray-600 text-white' :
+                                                'bg-red-600 text-white'
+                                    }`}>
+                                        {etiquetaMembresia(estadoMembresias[a.usuario.id])}
+                                    </span>
+                                    </td>
+                                    <td className="py-3 ocultar-impresion">
+                                        <button
+                                            onClick={() => handleEliminar(a, a.usuario.nombre)}
+                                            className="bg-red-600 hover:bg-red-700 text-white text-xs px-3 py-1 rounded-lg transition"
+                                        >
+                                            🗑 Eliminar
+                                        </button>
+                                    </td>
+                                </tr>
+                            ))}
+                            </tbody>
+                        </table>
+                    </div>
                 )}
             </div>
 
