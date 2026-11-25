@@ -1,175 +1,123 @@
 import { useState } from 'react';
 import api from '../services/api';
 
+const campos = [
+    ['difBusto', 'Busto'], ['difCintura', 'Cintura'],
+    ['difAbdomen', 'Abdomen'], ['difCadera', 'Cadera'],
+    ['difMuslo', 'Muslo'], ['difBrazo', 'Brazo']
+];
+const formatear = (n, unidad) => `${Number(n) > 0 ? '+' : ''}${Number(n).toFixed(1)} ${unidad}`;
+const formatoFecha = (fecha) => fecha ? fecha.split('-').reverse().join('/') : '—';
+
+function TablaRanking({ titulo, filas, campo, unidad, medidas = false }) {
+    return (
+        <section className="bg-gray-800 rounded-2xl p-5 md:p-6 mb-6">
+            <h3 className="text-xl font-bold mb-2">{titulo}</h3>
+            <p className="text-gray-400 text-sm mb-5">
+                Comparación entre la última y la penúltima medición de cada socia.
+            </p>
+            {filas.length === 0 ? (
+                <p className="text-gray-300 bg-gray-700 rounded-lg p-4">
+                    No hay socias con reducción registrada y dos mediciones válidas comparables.
+                </p>
+            ) : (
+                <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                        <thead><tr className="text-gray-300 border-b border-gray-600">
+                            <th className="text-left py-3 pr-3">Lugar</th>
+                            <th className="text-left py-3 pr-3">Socia</th>
+                            <th className="text-left py-3 pr-3">Comparación</th>
+                            <th className="text-right py-3">Reducción</th>
+                        </tr></thead>
+                        <tbody>
+                        {filas.map((s, i) => (
+                            <tr key={s.usuarioId} className="border-b border-gray-700 align-top">
+                                <td className="py-4 pr-3 font-bold text-lg">{['🥇','🥈','🥉','4.º','5.º'][i]}</td>
+                                <td className="py-4 pr-3">
+                                    <strong className="text-white">{s.nombre}</strong>
+                                    <div className="text-gray-400 text-xs">Socia #{s.usuarioId}</div>
+                                </td>
+                                <td className="py-4 pr-3 text-gray-300">
+                                    {formatoFecha(s.fechaAnterior)} → {formatoFecha(s.fechaUltima)}
+                                    {!medidas && (
+                                        <div className="text-xs text-gray-400 mt-1">
+                                            {s.pesoAnterior} kg → {s.pesoUltimo} kg
+                                        </div>
+                                    )}
+                                    {medidas && <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1 mt-2">
+                                        {campos.map(([clave, etiqueta]) => (
+                                            <span key={clave} className="text-xs">
+                          {etiqueta}: <span className={s[clave] < 0 ? 'text-green-400' : s[clave] > 0 ? 'text-red-400' : 'text-gray-300'}>
+                            {formatear(s[clave], 'cm')}
+                          </span>
+                        </span>
+                                        ))}
+                                    </div>}
+                                </td>
+                                <td className="py-4 text-right text-green-400 font-bold text-lg whitespace-nowrap">
+                                    {formatear(s[campo], unidad)}
+                                </td>
+                            </tr>
+                        ))}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+        </section>
+    );
+}
+
 export default function ReporteMensual() {
-    const [reporte, setReporte] = useState([]);
+    const [datos, setDatos] = useState({ topPeso: [], topMedidas: [] });
     const [loading, setLoading] = useState(false);
     const [generado, setGenerado] = useState(false);
+    const [error, setError] = useState('');
 
-    const handleGenerar = async () => {
+    const generar = async () => {
         setLoading(true);
+        setError('');
         try {
-            const res = await api.get('/datos-cuerpo/reporte/mensual');
-            setReporte(res.data);
+            const { data } = await api.get('/datos-cuerpo/reporte/top5');
+            setDatos({
+                topPeso: Array.isArray(data.topPeso) ? data.topPeso : [],
+                topMedidas: Array.isArray(data.topMedidas) ? data.topMedidas : []
+            });
             setGenerado(true);
-        } catch {
-            console.error('Error al generar reporte');
+        } catch (e) {
+            setError('No se pudieron generar los reportes. Confirma que el backend actualizado esté iniciado.');
+            setGenerado(false);
         } finally {
             setLoading(false);
         }
     };
 
-    const difColor = (valor, invertido = false) => {
-        if (valor == null) return 'text-gray-400';
-        if (valor === 0) return 'text-gray-400';
-        const bajo = valor < 0;
-        if (invertido) return bajo ? 'text-red-400' : 'text-green-400';
-        return bajo ? 'text-green-400' : 'text-red-400';
-    };
-
-    const difTexto = (valor, unidad = '') => {
-        if (valor == null) return '—';
-        const signo = valor > 0 ? '+' : '';
-        return `${signo}${valor} ${unidad}`;
-    };
-
-    const medallaColor = (i) => {
-        if (i === 0) return 'bg-yellow-500';
-        if (i === 1) return 'bg-gray-400';
-        if (i === 2) return 'bg-amber-600';
-        return 'bg-gray-700';
-    };
-
-    const medalla = (i) => {
-        if (i === 0) return '🥇';
-        if (i === 1) return '🥈';
-        if (i === 2) return '🥉';
-        return `#${i + 1}`;
-    };
-
     return (
         <div>
-            <h2 className="text-3xl font-bold mb-2">Reporte Mensual</h2>
-            <p className="text-gray-400 mb-8">Clientes con mayor progreso en el último mes</p>
-
-            {/* Botón generar */}
-            <div className="bg-gray-800 rounded-2xl p-8 mb-6 text-center">
-                <p className="text-gray-400 mb-6 text-lg">
-                    Genera el ranking de clientes que más bajaron de peso y medidas en los últimos 30 días.
+            <h2 className="text-3xl font-bold mb-2">Top 5 de progreso corporal</h2>
+            <p className="text-gray-400 mb-6">
+                Dos rankings independientes: kilos perdidos y centímetros reducidos en el cuerpo.
+            </p>
+            <div className="bg-gray-800 rounded-2xl p-5 md:p-7 mb-6">
+                <p className="text-gray-300 mb-4">
+                    Se comparan los dos registros más recientes de cada socia, sin límite de 30 días.
+                    El ranking de medidas utiliza busto, cintura, abdomen, cadera, muslo y brazo.
                 </p>
-                <button
-                    onClick={handleGenerar}
-                    disabled={loading}
-                    className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xl px-12 py-4 rounded-2xl transition disabled:opacity-50"
-                >
-                    {loading ? '⏳ Generando...' : '📊 Generar reporte'}
+                <button onClick={generar} disabled={loading}
+                        className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-7 py-3 rounded-xl disabled:opacity-50">
+                    {loading ? 'Generando...' : '📊 Generar los dos Top 5'}
                 </button>
             </div>
-
-            {generado && (
-                <>
-                    {reporte.length === 0 ? (
-                        <div className="bg-gray-800 rounded-2xl p-8 text-center">
-                            <p className="text-gray-400 text-lg">No hay clientes con 2 o más registros en el último mes.</p>
-                            <p className="text-gray-500 text-sm mt-2">Se necesitan al menos 2 mediciones por cliente para calcular el progreso.</p>
-                        </div>
-                    ) : (
-                        <>
-                            {/* Podio top 3 */}
-                            {reporte.length >= 1 && (
-                                <div className="bg-gray-800 rounded-2xl p-6 mb-6">
-                                    <h3 className="text-xl font-semibold mb-6 text-center">🏆 Top clientes del mes</h3>
-                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                        {reporte.slice(0, 3).map((c, i) => (
-                                            <div key={c.usuarioId} className={`rounded-2xl p-6 text-center ${i === 0 ? 'bg-yellow-900 border border-yellow-500' : i === 1 ? 'bg-gray-700 border border-gray-500' : 'bg-amber-900 border border-amber-600'}`}>
-                                                <div className={`w-14 h-14 rounded-full ${medallaColor(i)} flex items-center justify-center text-2xl mx-auto mb-3`}>
-                                                    {medalla(i)}
-                                                </div>
-                                                <p className="text-white font-bold text-lg">{c.nombre}</p>
-                                                <p className="text-gray-400 text-sm mb-4">{c.correo}</p>
-                                                {c.difPeso != null && (
-                                                    <div className="bg-black bg-opacity-20 rounded-xl p-3">
-                                                        <p className="text-gray-400 text-xs mb-1">Peso</p>
-                                                        <p className={`text-2xl font-bold ${difColor(c.difPeso)}`}>
-                                                            {difTexto(c.difPeso, 'kg')}
-                                                        </p>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Tabla completa */}
-                            <div className="bg-gray-800 rounded-2xl p-6">
-                                <h3 className="text-xl font-semibold mb-4">Ranking completo</h3>
-                                <div className="overflow-x-auto">
-                                    <table className="w-full text-sm">
-                                        <thead>
-                                        <tr className="text-gray-400 border-b border-gray-700">
-                                            <th className="text-left py-2 pr-4">#</th>
-                                            <th className="text-left py-2 pr-4">Cliente</th>
-                                            <th className="text-left py-2 pr-4">Período</th>
-                                            <th className="text-left py-2 pr-4">Registros</th>
-                                            <th className="text-left py-2 pr-4">Peso</th>
-                                            <th className="text-left py-2 pr-4">Grasa %</th>
-                                            <th className="text-left py-2 pr-4">Músculo</th>
-                                            <th className="text-left py-2 pr-4">Cintura</th>
-                                            <th className="text-left py-2 pr-4">Cadera</th>
-                                        </tr>
-                                        </thead>
-                                        <tbody>
-                                        {reporte.map((c, i) => (
-                                            <tr key={c.usuarioId} className="border-b border-gray-700 hover:bg-gray-700 transition">
-                                                <td className="py-3 pr-4">
-                            <span className={`w-7 h-7 rounded-full ${medallaColor(i)} flex items-center justify-center text-xs font-bold text-white`}>
-                              {i < 3 ? medalla(i) : i + 1}
-                            </span>
-                                                </td>
-                                                <td className="py-3 pr-4">
-                                                    <p className="text-white font-medium">{c.nombre}</p>
-                                                    <p className="text-gray-500 text-xs">{c.correo}</p>
-                                                </td>
-                                                <td className="py-3 pr-4 text-gray-400 text-xs">
-                                                    {c.fechaInicio} → {c.fechaFin}
-                                                </td>
-                                                <td className="py-3 pr-4 text-center">
-                            <span className="bg-gray-700 text-gray-300 text-xs px-2 py-1 rounded-full">
-                              {c.registros}
-                            </span>
-                                                </td>
-                                                <td className={`py-3 pr-4 font-semibold ${difColor(c.difPeso)}`}>
-                                                    {difTexto(c.difPeso, 'kg')}
-                                                </td>
-                                                <td className={`py-3 pr-4 font-semibold ${difColor(c.difGrasa)}`}>
-                                                    {difTexto(c.difGrasa, '%')}
-                                                </td>
-                                                <td className={`py-3 pr-4 font-semibold ${difColor(c.difMusculo, true)}`}>
-                                                    {difTexto(c.difMusculo, 'kg')}
-                                                </td>
-                                                <td className={`py-3 pr-4 font-semibold ${difColor(c.difCintura)}`}>
-                                                    {difTexto(c.difCintura, 'cm')}
-                                                </td>
-                                                <td className={`py-3 pr-4 font-semibold ${difColor(c.difCadera)}`}>
-                                                    {difTexto(c.difCadera, 'cm')}
-                                                </td>
-                                            </tr>
-                                        ))}
-                                        </tbody>
-                                    </table>
-                                </div>
-
-                                <div className="mt-4 pt-4 border-t border-gray-700 flex gap-4 text-xs text-gray-500">
-                                    <span className="text-green-400">■</span> Bajó (positivo)
-                                    <span className="text-red-400">■</span> Subió
-                                    <span className="text-green-400">■</span> Músculo: subir es positivo
-                                </div>
-                            </div>
-                        </>
-                    )}
-                </>
-            )}
+            {error && <p role="alert" className="bg-red-900 text-red-200 rounded-xl p-4 mb-5">{error}</p>}
+            {generado && <>
+                <TablaRanking titulo="🏆 Top 5 — Mayor pérdida de peso" filas={datos.topPeso}
+                              campo="difPeso" unidad="kg" />
+                <TablaRanking titulo="📏 Top 5 — Mayor reducción total de medidas" filas={datos.topMedidas}
+                              campo="difTotalCm" unidad="cm" medidas />
+                <p className="text-gray-400 text-sm mb-6">
+                    Solo aparecen reducciones netas (valores negativos). Para el Top 5 de medidas se requieren las seis
+                    medidas registradas en ambos controles; cada aumento también cuenta en el total.
+                </p>
+            </>}
         </div>
     );
 }
