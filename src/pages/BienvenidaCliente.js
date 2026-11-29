@@ -1,9 +1,76 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { calcularEdad, esCumpleHoy } from '../utils/fechas';
 
 const API_BASE = `http://${window.location.hostname}:8080`;
 
+const SEGUNDOS_AVISO = 5;
+
+function AvisoMembresiaVencida({ nombre, fechaVencimiento, onContinuar }) {
+    const [segundos, setSegundos] = useState(SEGUNDOS_AVISO);
+    const [anio, mes, dia] = (fechaVencimiento || '').split('-').map(Number);
+    const fecha = anio && mes && dia ? new Date(anio, mes - 1, dia) : null;
+    const hoy = new Date();
+    const diasVencida = fecha ? Math.max(0, Math.round((
+        Date.UTC(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()) -
+        Date.UTC(anio, mes - 1, dia)
+    ) / 86400000)) : null;
+
+    useEffect(() => {
+        const inicio = Date.now();
+        const intervalo = setInterval(() => {
+            setSegundos(Math.max(0, SEGUNDOS_AVISO - Math.floor((Date.now() - inicio) / 1000)));
+        }, 200);
+        const avance = setTimeout(onContinuar, SEGUNDOS_AVISO * 1000);
+        return () => { clearInterval(intervalo); clearTimeout(avance); };
+    }, [onContinuar]);
+
+    return (
+        <main className="min-h-screen flex items-center justify-center p-4 sm:p-8" style={{ background: '#0a0a0a' }}>
+            <section aria-labelledby="aviso-vencida" className="w-full max-w-5xl rounded-3xl p-5 sm:p-10 text-center shadow-2xl"
+                     style={{ background: '#1a1a2e', border: '3px solid #ef4444' }}>
+                <div aria-hidden="true" className="text-6xl sm:text-8xl mb-5">⚠️</div>
+                <h1 id="aviso-vencida" className="text-4xl sm:text-6xl lg:text-7xl font-extrabold text-white leading-tight mb-4">
+                    ¡TU MEMBRESÍA HA VENCIDO!
+                </h1>
+                <p className="text-2xl sm:text-3xl font-bold mb-5 break-words" style={{ color: '#c084fc' }}>Hola, {nombre || 'bienvenida'}</p>
+                {fecha && (
+                    <div className="rounded-2xl p-4 sm:p-6 mb-5" style={{ background: 'rgba(220,38,38,0.15)', border: '1px solid #ef4444' }}>
+                        <p className="text-xl text-white mb-2">Tu membresía venció el</p>
+                        <p className="text-3xl sm:text-5xl font-extrabold" style={{ color: '#f87171' }}>
+                            {fecha.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' })}
+                        </p>
+                        {diasVencida > 0 && <p className="text-xl mt-3" style={{ color: '#fca5a5' }}>{diasVencida} {diasVencida === 1 ? 'día' : 'días'} desde su vencimiento</p>}
+                    </div>
+                )}
+                <p className="text-2xl sm:text-4xl font-bold text-white mb-5">Por favor, acércate a recepción para renovar tu membresía.</p>
+                <p className="text-lg sm:text-xl font-semibold mb-5" style={{ color: '#4ade80' }}>Tu asistencia se procesa como de costumbre.</p>
+                <button type="button" onClick={onContinuar} className="w-full rounded-xl py-4 px-6 text-xl sm:text-2xl font-extrabold text-white shadow-lg transition hover:brightness-110"
+                        style={{ background: 'linear-gradient(135deg, #9333ea, #db2777)' }}>
+                    Entendido, continuar
+                </button>
+                <p className="mt-4 text-base sm:text-lg" style={{ color: '#d1d5db' }}>Continuando automáticamente en {segundos} segundos...</p>
+                <div aria-hidden="true" className="w-full rounded-full h-2 mt-3" style={{ background: 'rgba(255,255,255,0.1)' }}>
+                    <div className="h-2 rounded-full transition-all duration-1000" style={{ width: `${segundos / SEGUNDOS_AVISO * 100}%`, background: '#ef4444' }} />
+                </div>
+            </section>
+        </main>
+    );
+}
+
 export default function BienvenidaCliente({ onVolver }) {
+    const [mostrarAviso, setMostrarAviso] = useState(() => localStorage.getItem('membresiaEstado') === 'VENCIDA');
+    const continuar = useCallback(() => setMostrarAviso(false), []);
+
+    if (mostrarAviso) {
+        const membresia = JSON.parse(localStorage.getItem('membresiaActiva') || 'null');
+        return <AvisoMembresiaVencida nombre={localStorage.getItem('nombre') || localStorage.getItem('correo')}
+                                      fechaVencimiento={membresia?.fechaVencimiento} onContinuar={continuar} />;
+    }
+
+    return <DetalleBienvenida onVolver={onVolver} />;
+}
+
+function DetalleBienvenida({ onVolver }) {
     const [segundos, setSegundos] = useState(12);
     const correo = localStorage.getItem('correo');
     const nombre = localStorage.getItem('nombre');
