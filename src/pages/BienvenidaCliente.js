@@ -3,7 +3,7 @@ import { calcularEdad, esCumpleHoy } from '../utils/fechas';
 
 const API_BASE = `http://${window.location.hostname}:8080`;
 
-const SEGUNDOS_AVISO = 5;
+const SEGUNDOS_AVISO = 8;
 
 function AvisoMembresiaVencida({ nombre, fechaVencimiento, onContinuar }) {
     const [segundos, setSegundos] = useState(SEGUNDOS_AVISO);
